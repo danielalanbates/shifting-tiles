@@ -9,7 +9,7 @@
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.danielbates.shiftingtiles.fix2</string>
+	<string>com.danielbates.shiftingtiles</string>
 	<key>CFBundleName</key>
 	<string>Shifting Tiles</string>
 	<key>CFBundlePackageType</key>

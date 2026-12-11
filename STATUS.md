@@ -12,11 +12,13 @@ Last updated 2026-12-11. Version 1.1.0 is installed in /Applications. It is not 
 | `app.py`, `server.py`, `rotate_photos.py` compile; `index.html` script passes `node --check` | PASS |
 | Installed bundle | Info.plist valid, version 1.1.0, `bin/tiles-exporter` present |
 
-## Blocked: Photos permission (needs Daniel)
+## Photos permission (needs Daniel's click)
 
-- On launch the app asked for Photos access. macOS answered "denied" at once, with no prompt. The helper then reports "Photos access not granted". Log lines: `Photos access status (read/write): 0`, then `answered: 2`.
-- Fix (Daniel, on the Mac): System Settings › Privacy & Security › Photos › turn on **Shifting Tiles**. Then choose **Reshuffle Photos Now** in the menu, or relaunch.
-- I did not change the setting. Resetting TCC with `tccutil` is ruled out (see the memory note on it).
+- Root cause found: macOS checks Photos access against the running process's own bundle. The app ran under the stock Python.app (org.python.python), which has no Photos usage string, so the request was denied without a prompt. Changing only the bundle id did not help (2026-12-11 10:25).
+- Fix in 1.1.0 build: an embedded copy of Python.app inside Shifting Tiles.app, re-identified as com.danielbates.shiftingtiles, with the usage string, ad-hoc signed without hardened runtime. The launcher runs that copy.
+- Verified 10:27: macOS showed the prompt "Allow 'Shifting Tiles.app' to access your photo library?" with **Allow All Photos** / **Don't Allow**. The app is waiting for the answer. I did not click either button.
+- Next (Daniel): click **Allow All Photos**, then choose **Reshuffle Photos Now** from the menu. If the wall says "Waiting for disk space", free space until it reaches 11 GB.
+- Follow-up: the app requests read/write access but only reads. Switch to read-only (access level 1) in a later build, which will show the prompt again.
 
 ## Consequences of the first launch (please review)
 

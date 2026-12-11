@@ -17,7 +17,7 @@ Copyright (c) 2026 Daniel Bates / Bates LLC. All rights reserved. See LICENSE.
 ## Architecture
 
 ```
-Menu bar app (app.py, Python + rumps + WebKit)
+Menu bar app (app.py, Python + rumps + WebKit), run by an embedded Python.app copy in Contents/Frameworks (re-identified so Photos access is checked against this app)
   ├─ overlay: WKWebView -> http://127.0.0.1:9473 (index.html)
   ├─ server.py (child process) reads <photo_folder>/manifest.json
   └─ rotate_photos.py (background, one at a time)
@@ -49,7 +49,7 @@ Layout: `tiles_on_screen` maps to columns x rows in `server.py` (`LAYOUTS`). The
 | Live Photo plays once, then holds the last frame | Looks like iOS. Loop is a config switch | `live_loop` in config |
 | Previous set is deleted before the new one is exported | Matches "delete the last 500 it used"; peak disk stays about one set | Reorder in `rotate_photos.py`, mind the floor |
 | Without a manifest the wall is empty, not the old folder | Stops showing the old album | None needed |
-| Bundle id kept (`com.danielbates.shiftingtiles.fix2`) | Keeps the Photos permission | Changing it triggers a new permission prompt |
+| Bundle id is `com.danielbates.shiftingtiles` (was `.fix2` until 2026-12-11) | `.fix2` had a stored Photos denial, so macOS refused to show a prompt. A new id gets a fresh prompt | Changing it again means a new prompt; the old `.fix2` row can be removed in Privacy › Photos |
 | Tiles menu values 1, 2, 4, 6, 8, 9, 12, 16 | Covers common grids; 6 is the default | `TILE_CHOICES` in app.py and `LAYOUTS` in server.py |
 
 ## How to build, test, install
@@ -69,7 +69,7 @@ Install (owner-approved steps only):
 ## Current state (end of the 2026-12-11 session)
 
 - 1.1.0 is installed in /Applications. The 1.0.0 original is archived in Drive `_archive-2026-12-11/`.
-- The app is blocked on the Photos permission for its bundle. Daniel has to enable it (System Settings › Privacy & Security › Photos). Details and log lines are in STATUS.md.
+- The app is waiting for Daniel to click **Allow All Photos** in the macOS prompt. The Photos check runs in an embedded Python.app copy with the app's identity (see STATUS.md).
 - The helper was verified on 3 Example photos (originals and Live Photo clips written, read-only).
 
 ## Next steps (in order)

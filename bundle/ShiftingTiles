@@ -1,6 +1,6 @@
 #!/bin/bash
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 RESOURCES_DIR="$DIR/../Resources"
-PYTHON="/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python"
+PYTHON="$DIR/../Frameworks/Python.app/Contents/MacOS/Python"
 cd "$RESOURCES_DIR"
 "$PYTHON" app.py

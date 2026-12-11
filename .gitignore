@@ -1,0 +1,22 @@
+# Build output and Python caches
+build/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Runtime data: the working set is personal photo content and must never be committed
+photos_cache/
+manifest.json
+rotation_status.json
+albums_cache.json
+*.mov
+*.heic
+*.jpg
+*.jpeg
+*.png
+
+# Personal settings and logs (the defaults live in app/config.default.json)
+config.json
+local/
+*.log
+.env

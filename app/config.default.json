@@ -1,0 +1,28 @@
+{
+  "port": 9473,
+  "photo_folder": "~/Library/Application Support/ShiftingTiles/photos_cache",
+  "selected_album_names": [],
+  "working_set_size": 500,
+  "tiles_on_screen": 6,
+  "live_photos": true,
+  "live_loop": false,
+  "min_free_gb_hard_stop": 8,
+  "projected_gb_per_item": 0.006,
+  "rotation_timeout_s": 3600,
+  "idle_timeout_minutes": 10,
+  "swap_interval_ms": 3000,
+  "animation_duration_ms": 800,
+  "background_color": "#000000",
+  "shuffle_photos": true,
+  "supported_extensions": [
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".heic",
+    ".heif",
+    ".webp",
+    ".tiff",
+    ".bmp"
+  ]
+}

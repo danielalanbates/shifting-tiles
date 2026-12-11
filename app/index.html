@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Daniel Bates / Bates LLC. All rights reserved. See LICENSE. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shifting Tiles</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #000 !important;
+    cursor: none;
+    user-select: none;
+  }
+
+  #grid {
+    display: grid;
+    width: 100vw;
+    height: 100vh;
+    gap: 3px;
+    background: #000;
+  }
+
+  .tile {
+    position: relative;
+    overflow: hidden;
+    background: #000;
+    border-radius: 2px;
+  }
+
+  /* one photo (still, optionally with a Live Photo clip on top) */
+  .tile .media {
+    position: absolute;
+    inset: 0;
+  }
+  .tile .media img,
+  .tile .media video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+  }
+  .tile .media video {
+    opacity: 0;
+    transition: opacity 300ms ease-in-out;
+  }
+  .tile .media video.on {
+    opacity: 1;
+  }
+
+  /* Slide and flip variants: the outgoing photo leaves, the incoming one arrives */
+  .tile.slide-left .media.outgoing { animation: slideOutLeft var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-left .media.incoming { animation: slideInRight var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-right .media.outgoing { animation: slideOutRight var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-right .media.incoming { animation: slideInLeft var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-up .media.outgoing { animation: slideOutUp var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-up .media.incoming { animation: slideInDown var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-down .media.outgoing { animation: slideOutDown var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.slide-down .media.incoming { animation: slideInUp var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.flip-h .media.outgoing { animation: flipOutH var(--anim-duration, 800ms) ease-in-out forwards; }
+  .tile.flip-h .media.incoming { animation: flipInH var(--anim-duration, 800ms) ease-in-out forwards; }
+
+  @keyframes slideOutLeft { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+  @keyframes slideInRight { from { transform: translateX(100%); } to { transform: translateX(0); } }
+  @keyframes slideOutRight { from { transform: translateX(0); } to { transform: translateX(100%); } }
+  @keyframes slideInLeft { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+  @keyframes slideOutUp { from { transform: translateY(0); } to { transform: translateY(-100%); } }
+  @keyframes slideInDown { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes slideOutDown { from { transform: translateY(0); } to { transform: translateY(100%); } }
+  @keyframes slideInUp { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+  @keyframes flipOutH {
+    from { transform: perspective(800px) rotateY(0deg); opacity: 1; }
+    50% { opacity: 0; }
+    to { transform: perspective(800px) rotateY(90deg); opacity: 0; }
+  }
+  @keyframes flipInH {
+    from { transform: perspective(800px) rotateY(-90deg); opacity: 0; }
+    50% { opacity: 0; }
+    to { transform: perspective(800px) rotateY(0deg); opacity: 1; }
+  }
+
+  #loading {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: #555;
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    font-size: 18px;
+    font-weight: 300;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-align: center;
+  }
+  #loading.hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div id="loading">Loading photos...</div>
+<div id="grid"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  const ANIMATIONS = ['slide-left', 'slide-right', 'slide-up', 'slide-down', 'flip-h'];
+  const POLL_MS = 10000;
+
+  let config = {};
+  let totalPhotos = 0;
+  let live = [];              // live[i] = 1 when photo i has a Live Photo clip
+  let generation = null;      // working-set id; a new complete set reloads the page
+  let tileCount = 0;
+  let assignedPhotos = [];    // photo index shown on each tile
+  let photoQueue = [];
+  let tiles = [];
+  let tileSwapping = new Set();
+  let swapTimer = null;
+
+  const loadingEl = () => document.getElementById('loading');
+
+  async function getJSON(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    return res.json();
+  }
+
+  // Wait until the working set has at least one photo. Keeps polling while the
+  // app is preparing a new set, so the wall starts as soon as photos arrive.
+  async function waitForPhotos() {
+    while (true) {
+      try {
+        const data = await getJSON('/api/photos');
+        if (data.total > 0) return data;
+        loadingEl().textContent = data.message || (data.ready
+          ? 'Preparing photos...'
+          : 'Scanning photos...');
+      } catch (e) {
+        loadingEl().textContent = 'Waiting for server...';
+      }
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+
+  async function init() {
+    try {
+      config = await getJSON('/api/config');
+      const data = await waitForPhotos();
+      totalPhotos = data.total;
+      live = data.live || [];
+      generation = data.generation;
+
+      document.documentElement.style.setProperty('--anim-duration', (config.animation_duration_ms || 800) + 'ms');
+      document.body.style.background = config.background_color || '#000';
+
+      tileCount = config.tile_columns * config.tile_rows;
+      buildGrid();
+      loadInitialPhotos();
+      loadingEl().classList.add('hidden');
+      startShifting();
+      startPolling();
+    } catch (err) {
+      loadingEl().textContent = 'Error connecting to server. Is Shifting Tiles running?';
+      console.error('Init error:', err);
+    }
+  }
+
+  function buildGrid() {
+    const grid = document.getElementById('grid');
+    grid.style.gridTemplateColumns = `repeat(${config.tile_columns}, 1fr)`;
+    grid.style.gridTemplateRows = `repeat(${config.tile_rows}, 1fr)`;
+    for (let i = 0; i < tileCount; i++) {
+      const tile = document.createElement('div');
+      tile.className = 'tile';
+      tile.dataset.index = i;
+      grid.appendChild(tile);
+      tiles.push(tile);
+    }
+  }
+
+  function shuffleArray(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function buildPhotoQueue() {
+    return shuffleArray([...Array(totalPhotos).keys()]);
+  }
+
+  function getNextPhoto() {
+    if (photoQueue.length === 0) photoQueue = buildPhotoQueue();
+    const onScreen = new Set(assignedPhotos);
+    for (let i = 0; i < photoQueue.length; i++) {
+      if (!onScreen.has(photoQueue[i])) return photoQueue.splice(i, 1)[0];
+    }
+    return Math.floor(Math.random() * totalPhotos);
+  }
+
+  // Builds the element for photo idx: the still image, plus a muted Live Photo
+  // clip that fades in once it starts playing. The still stays underneath.
+  function makeMedia(idx) {
+    const wrap = document.createElement('div');
+    wrap.className = 'media';
+    wrap.dataset.idx = idx;
+
+    const img = new Image();
+    img.src = `/photo/${idx}`;
+    img.alt = '';
+    img.draggable = false;
+    wrap.appendChild(img);
+
+    if (live[idx]) {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.defaultMuted = true;
+      v.playsInline = true;
+      v.autoplay = true;
+      v.loop = !!config.live_loop;
+      v.preload = 'auto';
+      v.setAttribute('muted', '');
+      v.setAttribute('playsinline', '');
+      v.addEventListener('playing', () => v.classList.add('on'));
+      v.addEventListener('error', () => v.remove());
+      v.src = `/video/${idx}`;
+      wrap.appendChild(v);
+      const p = v.play();
+      if (p && p.catch) p.catch(() => {});
+    }
+    return wrap;
+  }
+
+  function loadInitialPhotos() {
+    const indices = shuffleArray([...Array(totalPhotos).keys()]);
+    assignedPhotos = [];
+    for (let i = 0; i < tileCount; i++) {
+      const photoIdx = indices[i % totalPhotos];
+      assignedPhotos.push(photoIdx);
+      tiles[i].appendChild(makeMedia(photoIdx));
+    }
+    photoQueue = buildPhotoQueue();
+  }
+
+  async function swapRandomTile() {
+    let tileIdx = -1;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate = Math.floor(Math.random() * tileCount);
+      if (!tileSwapping.has(candidate)) { tileIdx = candidate; break; }
+    }
+    if (tileIdx === -1 || totalPhotos === 0) return;
+
+    tileSwapping.add(tileIdx);
+    const tile = tiles[tileIdx];
+    const animDuration = config.animation_duration_ms || 800;
+
+    let newPhotoIdx;
+    try {
+      const data = await getJSON('/api/next');
+      newPhotoIdx = data.index;
+    } catch (e) {
+      tileSwapping.delete(tileIdx);
+      return;
+    }
+
+    const oldPhotoIdx = assignedPhotos[tileIdx];
+    const media = makeMedia(newPhotoIdx);
+    media.classList.add('incoming');
+    const still = media.querySelector('img');
+    let started = false;
+
+    const start = () => {
+      if (started) return;
+      started = true;
+      const current = tile.querySelector('.media:not(.incoming)');
+      const animation = ANIMATIONS[Math.floor(Math.random() * ANIMATIONS.length)];
+      tile.classList.add(animation);
+      if (current) current.classList.add('outgoing');
+      tile.appendChild(media);
+
+      setTimeout(() => {
+        if (current && current.parentNode) current.remove();
+        media.classList.remove('incoming');
+        tile.classList.remove(animation);
+        assignedPhotos[tileIdx] = newPhotoIdx;
+        if (oldPhotoIdx !== undefined && oldPhotoIdx !== newPhotoIdx) {
+          if (!photoQueue.includes(oldPhotoIdx)) photoQueue.push(oldPhotoIdx);
+          fetch('/api/release/' + oldPhotoIdx).catch(() => {});
+        }
+        tileSwapping.delete(tileIdx);
+      }, animDuration + 50);
+    };
+
+    const fail = () => {
+      fetch('/api/release/' + newPhotoIdx).catch(() => {});
+      tileSwapping.delete(tileIdx);
+    };
+
+    still.onload = start;
+    still.onerror = fail;
+    setTimeout(() => { if (!started) fail(); }, 10000);
+  }
+
+  function startShifting() {
+    const interval = config.swap_interval_ms || 3000;
+    swapTimer = setInterval(() => { swapRandomTile(); }, interval);
+  }
+
+  // Recover tiles that went empty.
+  setInterval(() => {
+    for (let i = 0; i < tileCount; i++) {
+      const tile = tiles[i];
+      if (!tile || tileSwapping.has(i)) continue;
+      if (tile.querySelectorAll('.media').length === 0) {
+        const photoIdx = assignedPhotos[i];
+        if (photoIdx !== undefined && photoIdx >= 0 && photoIdx < totalPhotos) {
+          tile.appendChild(makeMedia(photoIdx));
+        }
+      }
+    }
+  }, 5000);
+
+  // Pick up changes to the working set. A new complete set reloads the page so
+  // every index is fresh; a count change inside the same set just updates the list.
+  function startPolling() {
+    setInterval(async () => {
+      try {
+        const data = await getJSON('/api/photos');
+        if (!data.ready || data.total === 0) return;
+        if (data.complete && generation !== null && data.generation !== generation) {
+          location.reload();
+          return;
+        }
+        if (data.total !== totalPhotos) {
+          totalPhotos = data.total;
+          live = data.live || [];
+          photoQueue = buildPhotoQueue();
+        }
+      } catch (e) {
+        // server briefly unavailable; try again next tick
+      }
+    }, POLL_MS);
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
